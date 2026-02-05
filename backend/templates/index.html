@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中国天气网数据爬取与可视化系统</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.6.0/dist/jquery.min.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1><i class="fas fa-cloud-sun"></i> 中国天气网数据爬取与可视化系统</h1>
+            <p class="subtitle">实时爬取天气数据并可视化展示</p>
+        </header>
+
+        <div class="main-content">
+            <div class="left-panel">
+                <div class="card">
+                    <h2><i class="fas fa-search-location"></i> 城市查询</h2>
+                    <div class="form-group">
+                        <label for="cityInput">城市名称:</label>
+                        <div class="input-with-button">
+                            <input type="text" id="cityInput" list="cityList" placeholder="输入城市名称" value="北京">
+                            <datalist id="cityList">
+                                {% for city in all_cities %}
+                                <option value="{{ city }}">
+                                {% endfor %}
+                            </datalist>
+                            <button onclick="loadWeatherData()" class="btn-primary">
+                                <i class="fas fa-search"></i> 查询天气
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="city-buttons">
+                        <p>热门城市:</p>
+                        <div class="button-group">
+                            {% for city in default_cities %}
+                            <button class="btn-city" onclick="setCity('{{ city }}')">
+                                {{ city }}
+                            </button>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    
+                    <div class="action-buttons">
+                        <button class="btn-action" onclick="loadHistoricalWeather()">
+                            <i class="fas fa-chart-line"></i> 历史趋势
+                        </button>
+                        <button class="btn-action" onclick="loadHourlyForecast()">
+                            <i class="fas fa-clock"></i> 逐小时预报
+                        </button>
+                        <button class="btn-action" onclick="compareCities()">
+                            <i class="fas fa-balance-scale"></i> 城市对比
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h2><i class="fas fa-info-circle"></i> 实时天气</h2>
+                    <div id="realtimeInfo" class="weather-info">
+                        <div class="loading">点击查询按钮加载天气数据...</div>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h2><i class="fas fa-list"></i> 7天预报</h2>
+                    <div class="table-container">
+                        <table id="forecastTable">
+                            <thead>
+                                <tr>
+                                    <th>日期</th>
+                                    <th>天气</th>
+                                    <th>温度</th>
+                                    <th>风向</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr><td colspan="4">暂无数据</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="right-panel">
+                <div class="card chart-card">
+                    <h2><i class="fas fa-temperature-high"></i> 温度趋势图</h2>
+                    <div id="temperatureChart" class="chart"></div>
+                </div>
+                
+                <div class="card chart-card">
+                    <h2><i class="fas fa-wind"></i> 空气质量指数趋势</h2>
+                    <div id="aqiChart" class="chart"></div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="full-width-card">
+            <h2><i class="fas fa-city"></i> 多城市天气对比</h2>
+            <div class="comparison-controls">
+                <div class="input-with-button">
+                    <input type="text" id="compareCities" placeholder="输入要对比的城市，用逗号分隔" value="北京,上海,广州">
+                    <button onclick="loadComparisonData()" class="btn-primary">
+                        <i class="fas fa-balance-scale"></i> 对比
+                    </button>
+                </div>
+            </div>
+            <div id="comparisonChart" class="chart" style="height: 300px;"></div>
+        </div>
+        
+        <footer>
+            <p>数据来源: 中国天气网 | 更新时间: <span id="updateTime"></span></p>
+            <p class="copyright">© 2023 天气数据可视化系统 | 本系统仅用于学习研究</p>
+        </footer>
+    </div>
+    
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    <script>
+        // 页面加载完成后自动加载北京天气
+        $(document).ready(function() {
+            loadWeatherData();
+            updateTime();
+            setInterval(updateTime, 1000);
+        });
+        
+        function updateTime() {
+            const now = new Date();
+            $('#updateTime').text(now.toLocaleString('zh-CN'));
+        }
+    </script>
+</body>
+</html>
