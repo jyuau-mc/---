@@ -1,3 +1,8 @@
+# 在文件开头，添加必要的导入
+import psycopg2
+from psycopg2 import sql
+import os
+#原有的其他导入
 import requests
 from bs4 import BeautifulSoup
 import json
@@ -5,6 +10,102 @@ import time
 import re
 from datetime import datetime, timedelta
 import pandas as pd
+
+# ============= 1. 配置数据库连接参数（★务必替换成自己的DB信息★） =============
+DB_CONFIG = {
+    "host": "weather-db.cb7tkhcneyut.us-east-1.rds.amazonaws.com",  # 你的RDS终端节点
+    "port": 5432,
+    "database": "postgres",      # 你创建的数据库名，初始通常是 postgres
+    "user": "postgres",          # 你的主用户名
+    "password": os.environ.get("RDS_PASSWORD"),  # ★ 重要：从环境变量读取密码
+    # "password": "你的密码",    # ❌ 不安全！绝对不要直接写在这里
+}
+
+# ============= 2. 定义数据库连接和操作函数 =============
+def connect_to_rds():
+    """建立与RDS PostgreSQL的连接"""
+    try:
+        conn = psycopg2.connect(**DB_CONFIG)
+        print("✅ 成功连接到RDS PostgreSQL数据库")
+        return conn
+    except Exception as e:
+        print(f"❌ 连接数据库失败: {e}")
+        return None
+
+def create_weather_table(conn):
+    """创建存储天气数据的表（如果不存在）"""
+    # ★ 根据你的天气数据字段设计表结构，以下为示例
+    create_table_sql = """
+    CREATE TABLE IF NOT EXISTS weather_data (
+        id SERIAL PRIMARY KEY,
+        city VARCHAR(100) NOT NULL,
+        date DATE NOT NULL,
+        high_temp DECIMAL(5,2),
+        low_temp DECIMAL(5,2),
+        condition VARCHAR(50),
+        humidity INTEGER,
+        crawled_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """
+    try:
+        with conn.cursor() as cur:
+            cur.execute(create_table_sql)
+            conn.commit()
+            print("✅ 数据表 'weather_data' 准备就绪")
+    except Exception as e:
+        print(f"❌ 创建表失败: {e}")
+        conn.rollback()
+
+
+def insert_weather_data(conn, data_list):
+    """将天气数据列表插入数据库"""
+    # ★ 注意：这里的字段和占位符数量必须与你的数据匹配
+    insert_sql = """
+    INSERT INTO weather_data (city, date, high_temp, low_temp, condition, humidity)
+    VALUES (%s, %s, %s, %s, %s, %s);
+    """
+    try:
+        with conn.cursor() as cur:
+            for data in data_list:
+                # ★ 确保这里的键名与你抓取的字典键名完全一致
+                cur.execute(insert_sql, (
+                    data['city'],
+                    data['date'],
+                    data['high_temp'],
+                    data['low_temp'],
+                    data['condition'],
+                    data['humidity']
+                ))
+            conn.commit()
+            print(f"✅ 成功插入 {len(data_list)} 条天气数据")
+    except Exception as e:
+        print(f"❌ 插入数据失败: {e}")
+        conn.rollback()
+
+def transform_and_save_data(conn, historical_data_list):
+    """
+    将 get_historical_weather 返回的数据转换为数据库表格式并保存
+    """
+    transformed_list = []
+    for item in historical_data_list:
+        # 1. 转换字段名和提取数值
+        # 注意：`item['天气']` 对应数据库的 `condition` 字段
+        # `item['最高温度']` 是数字，需要转换成浮点数
+        transformed_item = {
+            'city': '北京',  # 这里可以根据需要改成参数传入
+            'date': item['日期'],
+            'high_temp': float(item['最高温度']), # 转换为浮点数
+            'low_temp': float(item['最低温度']),
+            'condition': item['天气'],
+            'humidity': 60  # ★ 注意：历史天气模拟数据里没有湿度，这里给个默认值，比如60
+            # 或者从其他途径获取，暂时用默认值保证表结构一致
+        }
+        transformed_list.append(transformed_item)
+    
+    # 2. 调用之前写好的插入函数
+    insert_weather_data(conn, transformed_list)
+
+
 
 class WeatherCrawler:
     def __init__(self):
@@ -349,3 +450,28 @@ if __name__ == '__main__':
     # 测试城市列表
     cities = crawler.get_city_list()
     print(f"支持的城市: {', '.join(cities[:10])}...")
+
+    # ============= 新增：测试历史天气并存入数据库 =============
+    print("\n开始爬取并存储历史天气数据...")
+    
+    # 1. 先设置环境变量（如果还没设置）
+    if not os.environ.get("RDS_PASSWORD"):
+        print("❌ 请先设置环境变量 RDS_PASSWORD")
+        print("   在终端执行: export RDS_PASSWORD='你的密码'")
+        # 这里可以直接退出，或尝试其他不依赖数据库的测试
+        # sys.exit(1)
+    else:
+        # 2. 获取历史天气数据（模拟数据，用于测试）
+        historical_data = crawler.get_historical_weather('北京', days=7) # 先爬7天测试
+        print(f"获取到 {len(historical_data)} 条历史天气数据")
+
+        # 3. 连接数据库
+        conn = connect_to_rds()
+        if conn:
+            # 4. 创建表
+            create_weather_table(conn)
+            # 5. 插入数据（注意：需要转换数据格式）
+            # 调用下面新增的 `transform_and_save_data` 函数
+            transform_and_save_data(conn, historical_data)
+            conn.close()
+            print("🎉 历史天气数据入库流程完成！")
